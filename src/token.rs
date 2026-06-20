@@ -1,4 +1,4 @@
-use logos::Logos;
+use logos::{Lexer, Logos};
 
 // TODO: proper error handling during lexing
 // TODO: Track position of tokens in file with Logos extras
@@ -87,9 +87,9 @@ pub enum Token {
 
     #[regex(r"\$?[_a-zA-Z][_a-zA-Z0-9]*")]
     Identifier,
-    #[regex(r#""[^\n"]*""#)]
-    StringLiteral,
-    #[regex(r"[0-9]+")]
+    // #[regex(r#""[^\n"]*""#)]
+    // StringLiteral,
+    #[regex(r"0|[1-9][0-9]*")]
     DecIntLiteral,
     #[regex(r"0[xX][0-9a-fA-F]+")]
     HexIntLiteral,
@@ -97,13 +97,18 @@ pub enum Token {
     OctIntLiteral,
     #[regex(r"0[bB][01]+")]
     BinIntLiteral,
-    #[regex(r"[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?", priority = 1)]
-    RealLiteral,
-
+    // #[regex(r"(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?", priority = 1)]
+    // RealLiteral,
     #[regex("--[^\n]*", allow_greedy = true)]
     Comment,
-    #[regex("[ \t\n\r]+")]
+    #[regex("[ \t\r]+")]
     Whitespace,
+    #[regex("\n+")]
+    Newline,
+}
+
+pub fn tokenize<'s>(source: &'s str) -> Lexer<'s, Token> {
+    Token::lexer(source)
 }
 
 #[cfg(test)]
@@ -111,7 +116,7 @@ mod tests {
     use super::*;
 
     fn lex_single(source: &str) -> Token {
-        Token::lexer(source).next().unwrap().unwrap()
+        tokenize(source).next().unwrap().unwrap()
     }
 
     #[test]
@@ -184,12 +189,12 @@ mod tests {
         assert_eq!(lex_single("$special"), Token::Identifier);
     }
 
-    #[test]
-    fn test_parse_string_literals() {
-        assert_eq!(lex_single("\"hello\""), Token::StringLiteral);
-        assert_eq!(lex_single("\"with spaces\""), Token::StringLiteral);
-        assert_eq!(lex_single("\"\""), Token::StringLiteral);
-    }
+    // #[test]
+    // fn test_parse_string_literals() {
+    //     assert_eq!(lex_single("\"hello\""), Token::StringLiteral);
+    //     assert_eq!(lex_single("\"with spaces\""), Token::StringLiteral);
+    //     assert_eq!(lex_single("\"\""), Token::StringLiteral);
+    // }
 
     #[test]
     fn test_parse_integer_literals() {
@@ -199,12 +204,12 @@ mod tests {
         assert_eq!(lex_single("0b1010"), Token::BinIntLiteral);
     }
 
-    #[test]
-    fn test_parse_real_literals() {
-        assert_eq!(lex_single("3.14"), Token::RealLiteral);
-        assert_eq!(lex_single("2.5e-3"), Token::RealLiteral);
-        assert_eq!(lex_single("1e10"), Token::RealLiteral);
-    }
+    // #[test]
+    // fn test_parse_real_literals() {
+    //     assert_eq!(lex_single("3.14"), Token::RealLiteral);
+    //     assert_eq!(lex_single("2.5e-3"), Token::RealLiteral);
+    //     assert_eq!(lex_single("1e10"), Token::RealLiteral);
+    // }
 
     #[test]
     fn test_parse_comments() {

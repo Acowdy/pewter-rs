@@ -40,16 +40,16 @@ UnaryOperator = "-";
 Power = Postfix [ "^" Unary ];
 Postfix = Atom { "(" ExpressionList ")" };
 ExpressionList = Expression { "," Expression } [ "," ];
-Atom = IntegerLiteral | BooleanLiteral | Identifier | "(" [ Expression ] ")";
+Atom = DecimalLiteral | HexLiteral | OctalLiteral
+     | BinaryLiteral | BooleanLiteral | Identifier | "(" [ Expression ] ")";
 ```
 
-Lexical elements:
+TODO: add real number literals to Atom.
+
+### Lexical elements
 
 ```
-IntegerLiteral = DecimalLiteral | HexLiteral | OctalLiteral | BinaryLiteral;
-DecimalLiteral = IntegerLiteral "." Digit { Digit }
-               | IntegerLiteral ("e" | "E") [ "-" ] Digit { Digit }
-               | IntegerLiteral "." Digit { Digit } ("e" | "E") [ "-" ] Digit { Digit }
+DecimalLiteral = "0" | "1" ... "9" { Digit };
 HexLiteral = "0" ("x" | "X") HexDigit { HexDigit };
 OctalLiteral = "0" ("o" | "O") OctalDigit { OctalDigit };
 BinaryLiteral = "0" ("b" | "B") BinaryDigit { BinaryDigit };
@@ -60,4 +60,12 @@ BinaryDigit = "0" | "1";
 BooleanLiteral = "true" | "false";
 Identifier = [ "$" ] Letter { Letter | Digit };
 Letter = "_" | "a" ... "z" | "A" ... "Z";
+```
+
+TODO: add real number literals:
+
+```
+RealLiteral = DecimalLiteral "." Digit { Digit }
+            | DecimalLiteral ("e" | "E") [ "-" ] Digit { Digit }
+            | DecimalLiteral "." Digit { Digit } ("e" | "E") [ "-" ] Digit { Digit };
 ```

@@ -16,23 +16,22 @@ Pewter is a general-purpose procedural programming language with syntax similar 
 
 ```
 Module = { Definition };
-Declaration = VariableDefinition | FunctionDefinition;
-VariableDefinition = VariableSpec "=" Expression;
+Declaration = Assignment | FunctionDefinition;
+Assignment = VariableSpec "=" (Assignment | Expression);
 VariableSpec = Identifier TypeSpec;
 FunctionDefinition = "func" Identifier "("  ")" TypeSpec Block "end";
 ParameterList = VariableSpec { "," VariableSpec } [ "," ];
 
 TypeSpec = ":" Type;
-Type = "bool" | "int" | "(" [ Type ] ")";
+Type = Identifier | "(" [ Type ] ")";
 
-Statement = IfStatement | WhileStatement | ReturnStatement | Expression | ";";
+Statement = IfStatement | WhileStatement | ReturnStatement | Assignment | Postfix | ";";
 Block = { Statement };
 IfStatement = "if" Expression Block [ "else" Block ] "end";
 WhileStatement = "while" Expression Block "end";
 ReturnStatement = "return" Expression;
 
-Expression = Assignment | LogicalOr;
-Assignment = Identifier "=" Expression;
+Expression = LogicalOr;
 LogicalOr = LogicalAnd [ "or" LogicalOr ];
 LogicalAnd = LogicalNot [ "and" LocicalAnd ];
 LogicalNot = [ "not" ] Comparison;
@@ -79,9 +78,9 @@ the following places:
 
 ### Types
 
-```
-Type = "bool" | "int" | "()";
-```
+- `bool` - the boolean type
+- `int` - the platform dependently sized integer (at least 32 bits)
+- `()` - the unit type
 
 ### Type Rules
 
@@ -101,35 +100,35 @@ The compiler will generate an intermediate representation (IR) directly from the
 ```rust
 enum IRInstruction {
     // Literals
-    LoadConstInt(i64),
+    LoadConstInt(i32),
     LoadConstBool(bool),
     LoadConstUnit,
 
     // Variables
     LoadVar(Ident),
-    StoreVar(Ident, ValueRef),
+    StoreVar(Ident),
 
     // Operations
-    Add(ValueRef, ValueRef),
-    Sub(ValueRef, ValueRef),
-    Mul(ValueRef, ValueRef),
-    Div(ValueRef, ValueRef),
-    Mod(ValueRef, ValueRef),
-    Eq(ValueRef, ValueRef),
-    Neq(ValueRef, ValueRef),
-    Lt(ValueRef, ValueRef),
-    Leq(ValueRef, ValueRef),
-    Gt(ValueRef, ValueRef),
-    Geq(ValueRef, ValueRef),
-    And(ValueRef, ValueRef),
-    Or(ValueRef, ValueRef),
-    Not(ValueRef),
-    Neg(ValueRef),
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Mod,
+    Eq,
+    Neq,
+    Lt,
+    Leq,
+    Gt,
+    Geq,
+    And,
+    Or,
+    Not,
+    Neg,
 
     // Control flow
     Jump(BlockId),
-    Branch(ValueRef, BlockId, BlockId),
-    Return(Option<ValueRef>),
+    Branch(BlockId, BlockId),
+    Return,
 
     // Function calls
     Call(Ident, Vec<ValueRef>),

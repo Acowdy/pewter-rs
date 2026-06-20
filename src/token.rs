@@ -216,4 +216,120 @@ mod tests {
         assert_eq!(lex_single("--comment"), Token::Comment);
         assert_eq!(lex_single("-- multi\nline comment"), Token::Comment);
     }
+
+    fn lex_all(source: &str) -> Vec<Token> {
+        tokenize(source).map(|t| t.unwrap()).collect()
+    }
+
+    #[test]
+    fn test_parse_whitespace() {
+        assert_eq!(lex_single(" "), Token::Whitespace);
+        assert_eq!(lex_single("\t"), Token::Whitespace);
+        assert_eq!(lex_single("\r"), Token::Whitespace);
+        assert_eq!(lex_single("  "), Token::Whitespace);
+        assert_eq!(lex_single("\t\t"), Token::Whitespace);
+        assert_eq!(lex_single(" \t "), Token::Whitespace);
+        assert_eq!(lex_single("\r\t "), Token::Whitespace);
+    }
+
+    #[test]
+    fn test_parse_newlines() {
+        assert_eq!(lex_single("\n"), Token::Newline);
+        assert_eq!(lex_single("\n\n"), Token::Newline);
+        assert_eq!(lex_single("\n\n\n"), Token::Newline);
+    }
+
+    #[test]
+    fn test_whitespace_and_newlines_are_separate() {
+        assert_eq!(
+            lex_all(" \n"),
+            vec![Token::Whitespace, Token::Newline]
+        );
+        assert_eq!(
+            lex_all("\t\n"),
+            vec![Token::Whitespace, Token::Newline]
+        );
+        assert_eq!(
+            lex_all("  \n\n"),
+            vec![Token::Whitespace, Token::Newline]
+        );
+    }
+
+    #[test]
+    fn test_empty_input() {
+        assert!(tokenize("").next().is_none());
+    }
+
+    #[test]
+    fn test_unrecognized_characters() {
+        let mut lex = tokenize("@");
+        assert!(lex.next().unwrap().is_err());
+        let mut lex = tokenize("#");
+        assert!(lex.next().unwrap().is_err());
+        let mut lex = tokenize("`");
+        assert!(lex.next().unwrap().is_err());
+    }
+
+    #[test]
+    fn test_keyword_vs_identifier_prefix() {
+        assert_eq!(lex_single("and"), Token::And);
+        assert_eq!(lex_single("andrew"), Token::Identifier);
+        assert_eq!(lex_single("if"), Token::If);
+        assert_eq!(lex_single("iffy"), Token::Identifier);
+        assert_eq!(lex_single("not"), Token::Not);
+        assert_eq!(lex_single("nothing"), Token::Identifier);
+        assert_eq!(lex_single("or"), Token::Or);
+        assert_eq!(lex_single("order"), Token::Identifier);
+    }
+
+    #[test]
+    fn test_multi_token_sequence() {
+        assert_eq!(
+            lex_all("func foo()"),
+            vec![
+                Token::Func,
+                Token::Whitespace,
+                Token::Identifier,
+                Token::LParen,
+                Token::RParen,
+            ]
+        );
+        assert_eq!(
+            lex_all("if x == 0\nend"),
+            vec![
+                Token::If,
+                Token::Whitespace,
+                Token::Identifier,
+                Token::Whitespace,
+                Token::EqEq,
+                Token::Whitespace,
+                Token::DecIntLiteral,
+                Token::Newline,
+                Token::End,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_bare_comment() {
+        assert_eq!(lex_single("--"), Token::Comment);
+        assert_eq!(lex_all("--\n"), vec![Token::Comment, Token::Newline]);
+    }
+
+    #[test]
+    fn test_carriage_return_newline() {
+        assert_eq!(
+            lex_all("\r\n"),
+            vec![Token::Whitespace, Token::Newline]
+        );
+        assert_eq!(
+            lex_all("a\r\nb"),
+            vec![
+                Token::Identifier,
+                Token::Whitespace,
+                Token::Newline,
+                Token::Identifier,
+            ]
+        );
+    }
 }

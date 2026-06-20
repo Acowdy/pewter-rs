@@ -4,14 +4,6 @@
 
 Pewter is a general-purpose procedural programming language with syntax similar to Lua, targeting LLVM as its backend. The language features a minimal type system with three types: `bool`, `int`, and `()` (unit type).
 
-## Language Features
-
-- **Data Types**: `bool`, `int`, `()` (unit type)
-- **Control Flow**: `if` and `while` statements
-- **Arithmetic Operations**: `+`, `-`, `*`, `/`, `mod`
-- **Comparison Operators**: `==`, `<>`, `<`, `<=`, `>`, `>=`
-- **Backend**: LLVM IR
-
 ## Syntax
 
 ```
@@ -100,13 +92,11 @@ The compiler will generate an intermediate representation (IR) directly from the
 ```rust
 enum IRInstruction {
     // Literals
-    LoadConstInt(i32),
-    LoadConstBool(bool),
-    LoadConstUnit,
+    LoadConst(ConstRef),
 
     // Variables
-    LoadVar(Ident),
-    StoreVar(Ident),
+    LoadVar(VarRef),
+    StoreVar(VarRef),
 
     // Operations
     Add,
@@ -126,55 +116,33 @@ enum IRInstruction {
     Neg,
 
     // Control flow
-    Jump(BlockId),
-    Branch(BlockId, BlockId),
+    Jump(TODO),
+    Branch(TODO, TODO),
     Return,
 
     // Function calls
-    Call(Ident, Vec<ValueRef>),
+    Call,
 }
 ```
 
 ### IR Data Structure
 
 ```rust
-struct IRFunction {
-    name: Ident,
-    params: Vec<(Ident, Type)>,
-    return_type: Type,
-    blocks: Vec<Block>,
-}
-
-struct Block {
-    id: BlockId,
+struct Code {
     instructions: Vec<IRInstruction>,
+    constants: Vec<i32>,
 }
 ```
 
 ### IR Construction Examples
 
-**Arithmetic operation:**
-
-- `Add(Literal(5), Literal(3))` → `[LoadConstInt(5), LoadConstInt(3), Add]`
-
-**Comparison:**
-
-- `Lt(Ident(x), Literal(0))` → `[LoadVar(x), LoadConstInt(0), Lt]`
-
-**If statement:**
-
-- `If(Lt(Ident(x), Literal(0)), Block1, Some(Block2))` → `[LoadVar(x), LoadConstInt(0), Lt, Branch(result, block1_id, block2_id)]`
-
-**While loop:**
-
-- `While(Gt(Ident(i), Literal(0)), Block)` → `[LoadVar(i), LoadConstInt(0), Gt, Branch(result, loop_body_id, exit_id), ...]`
+TODO: add examples of Pewter code and its IR representation
 
 ### Value Reference System
 
 ```rust
-type ValueRef = usize; // Index into instruction array
-
-type BlockId = usize;
+type ConstRef = usize; // Index into constants array
+type VarRef = usize; // Index into variables array
 ```
 
 ### Processing Pipeline
@@ -198,7 +166,7 @@ type BlockId = usize;
 ### Phases
 
 1. **Lexical Analysis**: Tokenize source code using logos
-2. **Parsing**: Emit IR directly using recursive descent or parser generator
+2. **Parsing**: Emit IR directly using recursive descent
 3. **Type Checking on IR**: Type checking and name resolution on IR instructions
 4. **IR Optimization**: Dead code elimination and constant folding on IR
 5. **LLVM Integration**: Convert IR to LLVM IR

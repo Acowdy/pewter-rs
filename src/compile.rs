@@ -1,12 +1,18 @@
 use crate::token::Token::Identifier;
 use crate::token::{Token, tokenize};
+use inkwell::IntPredicate;
+use inkwell::OptimizationLevel;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
 use inkwell::module::Module;
+use inkwell::targets::{
+    CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
+};
 use inkwell::types::{BasicType, BasicTypeEnum};
 use inkwell::values::{BasicValue, BasicValueEnum, FunctionValue};
 use logos::Lexer;
 use std::fmt;
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum CompileError {
@@ -17,7 +23,8 @@ pub enum CompileError {
     UnknownType(String),
     UnsupportedUnitParameter,
     MissingReturn,
-    TypeMismatch,
+    TypeMismatch { expected: String, found: String },
+    UnsupportedOperation(String),
     CodegenError(String),
 }
 
@@ -37,13 +44,24 @@ impl fmt::Display for CompileError {
                 write!(f, "unit type is not supported as a parameter type")
             }
             CompileError::MissingReturn => write!(f, "missing return statement"),
-            CompileError::TypeMismatch => write!(f, "type mismatch in return statement"),
+            CompileError::TypeMismatch { expected, found } => {
+                write!(f, "type mismatch; expected {}, found {}", expected, found)
+            }
+            CompileError::UnsupportedOperation(msg) => {
+                write!(f, "unsupported operation: {}", msg)
+            }
             CompileError::CodegenError(msg) => write!(f, "codegen error: {}", msg),
         }
     }
 }
 
 impl std::error::Error for CompileError {}
+
+impl From<inkwell::builder::BuilderError> for CompileError {
+    fn from(e: inkwell::builder::BuilderError) -> Self {
+        CompileError::CodegenError(format!("builder error: {}", e))
+    }
+}
 
 pub struct TokenStream<'source> {
     lexer: Lexer<'source, Token<'source>>,
@@ -213,6 +231,112 @@ impl<'ctx> Codegen<'ctx> {
             .map_err(|_| CompileError::CodegenError("build_return failed".to_string()))?;
         Ok(())
     }
+
+    fn build_binary_op(
+        &self,
+        op: Token<'_>,
+        lhs: BasicValueEnum<'ctx>,
+        rhs: BasicValueEnum<'ctx>,
+    ) -> Result<BasicValueEnum<'ctx>, CompileError> {
+        let lhs_type = lhs.get_type();
+        let rhs_type = rhs.get_type();
+        if lhs_type != rhs_type {
+            return Err(CompileError::TypeMismatch {
+                expected: lhs_type.to_string(),
+                found: rhs_type.to_string(),
+            });
+        }
+
+        match op {
+            Token::Plus | Token::Minus | Token::Star | Token::Slash => {
+                let lhs = lhs.into_int_value();
+                let rhs = rhs.into_int_value();
+                let result = match op {
+                    Token::Plus => self.builder.build_int_add(lhs, rhs, "")?,
+                    Token::Minus => self.builder.build_int_sub(lhs, rhs, "")?,
+                    Token::Star => self.builder.build_int_mul(lhs, rhs, "")?,
+                    Token::Slash => self.builder.build_int_signed_div(lhs, rhs, "")?,
+                    _ => unreachable!(),
+                };
+                Ok(result.as_basic_value_enum())
+            }
+            Token::EqEq | Token::LtGt | Token::Lt | Token::LtEq | Token::Gt | Token::GtEq => {
+                let lhs = lhs.into_int_value();
+                let rhs = rhs.into_int_value();
+                let predicate = match op {
+                    Token::EqEq => IntPredicate::EQ,
+                    Token::LtGt => IntPredicate::NE,
+                    Token::Lt => IntPredicate::SLT,
+                    Token::LtEq => IntPredicate::SLE,
+                    Token::Gt => IntPredicate::SGT,
+                    Token::GtEq => IntPredicate::SGE,
+                    _ => unreachable!(),
+                };
+                let result = self.builder.build_int_compare(predicate, lhs, rhs, "")?;
+                Ok(result.as_basic_value_enum())
+            }
+            Token::And | Token::Or => {
+                let lhs = lhs.into_int_value();
+                let rhs = rhs.into_int_value();
+                let result = match op {
+                    Token::And => self.builder.build_and(lhs, rhs, "")?,
+                    Token::Or => self.builder.build_or(lhs, rhs, "")?,
+                    _ => unreachable!(),
+                };
+                Ok(result.as_basic_value_enum())
+            }
+            Token::Bar | Token::Amp | Token::Caret => {
+                let lhs = lhs.into_int_value();
+                let rhs = rhs.into_int_value();
+                let result = match op {
+                    Token::Bar => self.builder.build_or(lhs, rhs, "")?,
+                    Token::Amp => self.builder.build_and(lhs, rhs, "")?,
+                    Token::Caret => self.builder.build_xor(lhs, rhs, "")?,
+                    _ => unreachable!(),
+                };
+                Ok(result.as_basic_value_enum())
+            }
+            _ => Err(CompileError::UnsupportedOperation(format!("{}", op))),
+        }
+    }
+
+    fn add_entry_point(&self) -> Result<(), CompileError> {
+        let main_fn = self.module.get_function("main").ok_or_else(|| {
+            CompileError::CodegenError("executable requires a 'main' function".to_string())
+        })?;
+
+        let i32_type = self.context.i32_type();
+        let void_type = self.context.void_type();
+
+        let exit_type = void_type.fn_type(&[i32_type.into()], false);
+        let exit_fn = self.module.add_function("exit", exit_type, None);
+
+        let start_type = void_type.fn_type(&[], false);
+        let start_fn = self.module.add_function("start", start_type, None);
+
+        let block = self.context.append_basic_block(start_fn, "entry");
+        self.builder.position_at_end(block);
+
+        let exit_arg = match self
+            .builder
+            .build_call(main_fn, &[], "result")
+            .map_err(|_| CompileError::CodegenError("build_call failed".to_string()))?
+            .try_as_basic_value()
+        {
+            inkwell::values::ValueKind::Basic(value) => value.into(),
+            inkwell::values::ValueKind::Instruction(_) => i32_type.const_int(0, false).into(),
+        };
+
+        self.builder
+            .build_call(exit_fn, &[exit_arg], "")
+            .map_err(|_| CompileError::CodegenError("build_call exit failed".to_string()))?;
+
+        self.builder
+            .build_unreachable()
+            .map_err(|_| CompileError::CodegenError("build_unreachable failed".to_string()))?;
+
+        Ok(())
+    }
 }
 
 fn parse_module<'source>(
@@ -353,17 +477,38 @@ fn parse_return_statement<'source>(
 ) -> Result<(), CompileError> {
     expect_eq(stream, Token::Return)?;
     let value = parse_expression(stream, codegen)?;
-    match (codegen.current_return_type, value) {
-        (None, None) => codegen.build_return(None)?,
-        (Some(expected), Some(actual)) if expected == actual.get_type() => {
-            codegen.build_return(Some(&actual))?;
+    let value_type = value.map(|v| v.get_type());
+    if codegen.current_return_type == value_type {
+        if let Some(return_value) = value {
+            codegen.build_return(Some(&return_value))?;
+        } else {
+            codegen.build_return(None)?;
         }
-        _ => return Err(CompileError::TypeMismatch),
+    } else {
+        return Err(CompileError::TypeMismatch {
+            expected: codegen
+                .current_return_type
+                .map_or("()".to_string(), |t| t.to_string()),
+            found: value_type.map_or("()".to_string(), |t| t.to_string()),
+        });
     }
     Ok(())
 }
 
-fn parse_expression<'source, 'ctx>(
+fn operator_precedence(token: &Token<'_>) -> Option<u8> {
+    match token {
+        Token::Or => Some(1),
+        Token::And => Some(2),
+        Token::EqEq | Token::LtGt | Token::Lt | Token::LtEq | Token::Gt | Token::GtEq => Some(3),
+        Token::Bar | Token::Caret => Some(4),
+        Token::Amp => Some(5),
+        Token::Plus | Token::Minus => Some(6),
+        Token::Star | Token::Slash => Some(7),
+        _ => None,
+    }
+}
+
+fn parse_prefix<'source, 'ctx>(
     stream: &mut TokenStream<'source>,
     codegen: &mut Codegen<'ctx>,
 ) -> Result<Option<BasicValueEnum<'ctx>>, CompileError> {
@@ -409,14 +554,102 @@ fn parse_expression<'source, 'ctx>(
             stream.advance()?;
             Ok(Some(codegen.context.bool_type().const_int(0, false).into()))
         }
+        Some(Token::Minus) => {
+            stream.advance()?;
+            let expr = parse_prefix(stream, codegen)?;
+            match expr {
+                Some(val) => {
+                    let int_val = val.into_int_value();
+                    let result = codegen.builder.build_int_neg(int_val, "")?;
+                    Ok(Some(result.as_basic_value_enum()))
+                }
+                None => Err(CompileError::UnsupportedOperation(
+                    "negate unit value".to_string(),
+                )),
+            }
+        }
+        Some(Token::Not) => {
+            stream.advance()?;
+            let expr = parse_prefix(stream, codegen)?;
+            match expr {
+                Some(val) => {
+                    let int_val = val.into_int_value();
+                    let result = codegen.builder.build_not(int_val, "")?;
+                    Ok(Some(result.as_basic_value_enum()))
+                }
+                None => Err(CompileError::UnsupportedOperation(
+                    "not unit value".to_string(),
+                )),
+            }
+        }
+        Some(Token::Tilde) => {
+            stream.advance()?;
+            let expr = parse_prefix(stream, codegen)?;
+            match expr {
+                Some(val) => {
+                    let int_val = val.into_int_value();
+                    let result = codegen.builder.build_not(int_val, "")?;
+                    Ok(Some(result.as_basic_value_enum()))
+                }
+                None => Err(CompileError::UnsupportedOperation(
+                    "bitwise not unit value".to_string(),
+                )),
+            }
+        }
         Some(Token::LParen) => {
             stream.advance()?;
-            expect_eq(stream, Token::RParen)?;
-            Ok(None)
+            if stream.peek()? == Some(Token::RParen) {
+                stream.advance()?;
+                Ok(None)
+            } else {
+                let expr = parse_binary_expression(stream, codegen, 0)?;
+                expect_eq(stream, Token::RParen)?;
+                Ok(expr)
+            }
         }
         Some(token) => Err(unexpected("expression", token)),
         None => Err(CompileError::UnexpectedEOF),
     }
+}
+
+fn parse_binary_expression<'source, 'ctx>(
+    stream: &mut TokenStream<'source>,
+    codegen: &mut Codegen<'ctx>,
+    min_precedence: u8,
+) -> Result<Option<BasicValueEnum<'ctx>>, CompileError> {
+    let mut lhs = parse_prefix(stream, codegen)?;
+
+    loop {
+        match stream.peek()? {
+            Some(ref token) => match operator_precedence(token) {
+                Some(precedence) if precedence >= min_precedence => {
+                    stream.advance()?;
+                    let rhs = parse_binary_expression(stream, codegen, precedence + 1)?;
+                    match (lhs, rhs) {
+                        (Some(l), Some(r)) => {
+                            lhs = Some(codegen.build_binary_op(*token, l, r)?);
+                        }
+                        _ => {
+                            return Err(CompileError::UnsupportedOperation(
+                                "binary operation on unit value".to_string(),
+                            ));
+                        }
+                    }
+                }
+                _ => break,
+            },
+            _ => break,
+        }
+    }
+
+    Ok(lhs)
+}
+
+fn parse_expression<'source, 'ctx>(
+    stream: &mut TokenStream<'source>,
+    codegen: &mut Codegen<'ctx>,
+) -> Result<Option<BasicValueEnum<'ctx>>, CompileError> {
+    parse_binary_expression(stream, codegen, 0)
 }
 
 fn compile_module(source: &str, module_name: &str) -> Result<String, CompileError> {
@@ -429,6 +662,47 @@ fn compile_module(source: &str, module_name: &str) -> Result<String, CompileErro
 
 pub fn compile(source: &str) -> Result<String, CompileError> {
     compile_module(source, "module")
+}
+
+pub(crate) fn compile_source_to_object(
+    source: &str,
+    path: &str,
+    add_entry_point: bool,
+) -> Result<(), CompileError> {
+    Target::initialize_all(&InitializationConfig::default());
+
+    let target_triple = TargetMachine::get_default_triple();
+    let target = Target::from_triple(&target_triple)
+        .map_err(|e| CompileError::CodegenError(format!("failed to get target: {}", e)))?;
+
+    let target_machine = target
+        .create_target_machine(
+            &target_triple,
+            "generic",
+            "",
+            OptimizationLevel::Default,
+            RelocMode::Default,
+            CodeModel::Default,
+        )
+        .ok_or_else(|| CompileError::CodegenError("failed to create target machine".to_string()))?;
+
+    let context = Context::create();
+    let mut codegen = Codegen::new(&context, "module");
+    let mut stream = TokenStream::new(source);
+    parse_module(&mut stream, &mut codegen)?;
+
+    if add_entry_point {
+        codegen.add_entry_point()?;
+    }
+
+    codegen.module.set_triple(&target_triple);
+    target_machine
+        .write_to_file(&codegen.module, FileType::Object, Path::new(path))
+        .map_err(|e| CompileError::CodegenError(format!("write_to_file failed: {}", e)))
+}
+
+pub fn compile_to_object(source: &str, output_path: &str) -> Result<(), CompileError> {
+    compile_source_to_object(source, output_path, false)
 }
 
 #[cfg(test)]
@@ -448,21 +722,21 @@ mod tests {
 
     #[test]
     fn test_function_with_return_type_i32() {
-        let ir = compile_to_ir("func main(): i32 return 42 end");
+        let ir = compile_to_ir("func main() : i32 return 42 end");
         assert!(ir.contains("define i32 @main()"));
         assert!(ir.contains("ret i32 42"));
     }
 
     #[test]
     fn test_function_with_return_type_bool() {
-        let ir = compile_to_ir("func main(): bool return true end");
+        let ir = compile_to_ir("func main() : bool return true end");
         assert!(ir.contains("define i1 @main()"));
         assert!(ir.contains("ret i1 true"));
     }
 
     #[test]
     fn test_return_false() {
-        let ir = compile_to_ir("func main(): bool return false end");
+        let ir = compile_to_ir("func main() : bool return false end");
         assert!(ir.contains("define i1 @main()"));
         assert!(ir.contains("ret i1 false"));
     }
@@ -476,25 +750,25 @@ mod tests {
 
     #[test]
     fn test_hex_literal() {
-        let ir = compile_to_ir("func main(): i32 return 0xFF end");
+        let ir = compile_to_ir("func main() : i32 return 0xFF end");
         assert!(ir.contains("ret i32 255"));
     }
 
     #[test]
     fn test_octal_literal() {
-        let ir = compile_to_ir("func main(): i32 return 0o77 end");
+        let ir = compile_to_ir("func main() : i32 return 0o77 end");
         assert!(ir.contains("ret i32 63"));
     }
 
     #[test]
     fn test_binary_literal() {
-        let ir = compile_to_ir("func main(): i32 return 0b1010 end");
+        let ir = compile_to_ir("func main() : i32 return 0b1010 end");
         assert!(ir.contains("ret i32 10"));
     }
 
     #[test]
     fn test_multiple_functions() {
-        let ir = compile_to_ir("func foo() end func bar(): i32 return 1 end");
+        let ir = compile_to_ir("func foo() end func bar() : i32 return 1 end");
         assert!(ir.contains("define void @foo()"));
         assert!(ir.contains("define i32 @bar()"));
     }
@@ -513,19 +787,19 @@ mod tests {
 
     #[test]
     fn test_error_missing_return() {
-        let result = compile("func main(): i32 end");
+        let result = compile("func main() : i32 end");
         assert!(result.is_err());
     }
 
     #[test]
     fn test_error_unknown_type() {
-        let result = compile("func main(): unknown return 42 end");
+        let result = compile("func main() : unknown return 42 end");
         assert!(result.is_err());
     }
 
     #[test]
     fn test_function_with_parameters() {
-        let ir = compile_to_ir("func add(x: i32, y: i32): i32 return 0 end");
+        let ir = compile_to_ir("func add(x : i32, y : i32) : i32 return 0 end");
         assert!(ir.contains("define i32 @add(i32 %x, i32 %y)"));
     }
 
@@ -545,21 +819,21 @@ mod tests {
 
     #[test]
     fn test_semicolon_before_return() {
-        let ir = compile_to_ir("func main(): i32 ; return 42 end");
+        let ir = compile_to_ir("func main() : i32 ; return 42 end");
         assert!(ir.contains("define i32 @main()"));
         assert!(ir.contains("ret i32 42"));
     }
 
     #[test]
     fn test_semicolon_after_return() {
-        let ir = compile_to_ir("func main(): i32 return 42 ; end");
+        let ir = compile_to_ir("func main() : i32 return 42 ; end");
         assert!(ir.contains("define i32 @main()"));
         assert!(ir.contains("ret i32 42"));
     }
 
     #[test]
     fn test_semicolon_between_statements() {
-        let ir = compile_to_ir("func main(): i32 ; return 42 ; ; end");
+        let ir = compile_to_ir("func main() : i32 ; return 42 ; ; end");
         assert!(ir.contains("define i32 @main()"));
         assert!(ir.contains("ret i32 42"));
     }
@@ -576,5 +850,150 @@ mod tests {
         let ir = compile_to_ir("func main() ; ; ; end");
         assert!(ir.contains("define void @main()"));
         assert!(ir.contains("ret void"));
+    }
+
+    #[test]
+    fn test_object_file_created() {
+        let path = "test_object.o";
+        compile_to_object("func main() : i32 return 42 end", path).unwrap();
+        let metadata = std::fs::metadata(path).unwrap();
+        assert!(metadata.len() > 0);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn test_object_file_has_symbols() {
+        let path = "test_symbols.o";
+        compile_to_object("func main() : i32 return 42 end", path).unwrap();
+        let output = std::process::Command::new("nm").arg(path).output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("_main") || stdout.contains("main"));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn test_binary_add() {
+        let ir = compile_to_ir("func main() : i32 return 1 + 2 end");
+        assert!(ir.contains("ret i32 3"));
+    }
+
+    #[test]
+    fn test_binary_sub() {
+        let ir = compile_to_ir("func main() : i32 return 10 - 3 end");
+        assert!(ir.contains("ret i32 7"));
+    }
+
+    #[test]
+    fn test_binary_mul() {
+        let ir = compile_to_ir("func main() : i32 return 2 * 3 end");
+        assert!(ir.contains("ret i32 6"));
+    }
+
+    #[test]
+    fn test_binary_div() {
+        let ir = compile_to_ir("func main() : i32 return 10 / 3 end");
+        assert!(ir.contains("ret i32 3"));
+    }
+
+    #[test]
+    fn test_binary_plus_eq_compare() {
+        let ir = compile_to_ir("func main() : bool return 1 + 2 == 3 end");
+        assert!(ir.contains("ret i1 true"));
+    }
+
+    #[test]
+    fn test_binary_less_than() {
+        let ir = compile_to_ir("func main() : bool return 1 < 2 end");
+        assert!(ir.contains("ret i1 true"));
+    }
+
+    #[test]
+    fn test_binary_greater_than() {
+        let ir = compile_to_ir("func main() : bool return 3 > 2 end");
+        assert!(ir.contains("ret i1 true"));
+    }
+
+    #[test]
+    fn test_binary_not_equal() {
+        let ir = compile_to_ir("func main() : bool return 1 <> 2 end");
+        assert!(ir.contains("ret i1 true"));
+    }
+
+    #[test]
+    fn test_logical_and() {
+        let ir = compile_to_ir("func main() : bool return true and true end");
+        assert!(ir.contains("ret i1 true"));
+    }
+
+    #[test]
+    fn test_logical_or() {
+        let ir = compile_to_ir("func main() : bool return false or true end");
+        assert!(ir.contains("ret i1 true"));
+    }
+
+    #[test]
+    fn test_logical_and_false() {
+        let ir = compile_to_ir("func main() : bool return true and false end");
+        assert!(ir.contains("ret i1 false"));
+    }
+
+    #[test]
+    fn test_unary_minus() {
+        let ir = compile_to_ir("func main() : i32 return -5 end");
+        assert!(ir.contains("ret i32 -5"));
+    }
+
+    #[test]
+    fn test_unary_not() {
+        let ir = compile_to_ir("func main() : bool return not true end");
+        assert!(ir.contains("ret i1 false"));
+    }
+
+    #[test]
+    fn test_unary_tilde() {
+        let ir = compile_to_ir("func main() : i32 return ~0 end");
+        assert!(ir.contains("ret i32 -1"));
+    }
+
+    #[test]
+    fn test_precedence_mul_over_add() {
+        let ir = compile_to_ir("func main() : i32 return 1 + 2 * 3 end");
+        assert!(ir.contains("ret i32 7"));
+    }
+
+    #[test]
+    fn test_precedence_and_over_or() {
+        let ir = compile_to_ir("func main() : bool return true or false and false end");
+        assert!(ir.contains("ret i1 true"));
+    }
+
+    #[test]
+    fn test_parenthesized_expression() {
+        let ir = compile_to_ir("func main() : i32 return (1 + 2) * 3 end");
+        assert!(ir.contains("ret i32 9"));
+    }
+
+    #[test]
+    fn test_comparison_chain() {
+        let ir = compile_to_ir("func main() : bool return 1 < 2 and 3 > 1 end");
+        assert!(ir.contains("ret i1 true"));
+    }
+
+    #[test]
+    fn test_bitwise_or() {
+        let ir = compile_to_ir("func main() : i32 return 1 | 2 end");
+        assert!(ir.contains("ret i32 3"));
+    }
+
+    #[test]
+    fn test_bitwise_and() {
+        let ir = compile_to_ir("func main() : i32 return 3 & 1 end");
+        assert!(ir.contains("ret i32 1"));
+    }
+
+    #[test]
+    fn test_bitwise_xor() {
+        let ir = compile_to_ir("func main() : i32 return 3 ^ 1 end");
+        assert!(ir.contains("ret i32 2"));
     }
 }

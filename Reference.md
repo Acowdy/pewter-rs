@@ -1,4 +1,18 @@
-# Pewter Language Reference
+# Pewter Reference Manual
+
+## Introduction
+
+Pewter is a general-purpose programming language with a highly readable syntax for writing programs that run
+efficiently on real hardware.
+
+Pewter has a strong, static type system and compiles to machine code. It is suitable for systems programming,
+applications programming and scientific computing. Furthermore, its lack of overbearing abstractions
+and its clear syntax---designed to read like 'executable pseudocode'---make it fantastic as a teaching language
+for introducing fundamental programming concepts.
+
+In future, Pewter will have a region-based memory management system with lifetime analysis to ensure
+memory safety without a garbage collector or ownership system. The implementation will also experiment
+with region inference to attempt to alleviate the tedium of writing explicit lifetime annotations.
 
 ## Language
 
@@ -17,7 +31,7 @@ The return type may be omitted only when the function returns the unit type `()`
 Parameter declarations consist of a name and a type annotation. The type annotation is mandatory for parameters.
 
 ```
-func greet(name: i32)
+func greet(name : i32)
     return ()
 end
 ```
@@ -26,11 +40,11 @@ end
 
 The following primitive types are supported:
 
-| Type | Description | LLVM Representation |
-|------|-------------|---------------------|
-| `i32` | 32-bit signed integer | `i32` |
-| `bool` | Boolean | `i1` |
-| `()` | Unit (the empty type) | `void` |
+| Type   | Description           | LLVM Representation |
+| ------ | --------------------- | ------------------- |
+| `i32`  | 32-bit signed integer | `i32`               |
+| `bool` | Boolean               | `i1`                |
+| `()`   | Unit (the empty type) | `void`              |
 
 The unit type `()` may be used as a return type (by omitting the type annotation), but it is not supported as a parameter type.
 
@@ -40,12 +54,12 @@ The unit type `()` may be used as a return type (by omitting the type annotation
 
 Integer literals are of type `i32`. They may be written in decimal, hexadecimal, octal, or binary:
 
-| Form | Prefix | Example |
-|------|--------|---------|
-| Decimal | (none) | `42`, `0` |
-| Hexadecimal | `0x` or `0X` | `0xFF` |
-| Octal | `0o` or `0O` | `0o77` |
-| Binary | `0b` or `0B` | `0b1010` |
+| Form        | Prefix       | Example   |
+| ----------- | ------------ | --------- |
+| Decimal     | (none)       | `42`, `0` |
+| Hexadecimal | `0x` or `0X` | `0xFF`    |
+| Octal       | `0o` or `0O` | `0o77`    |
+| Binary      | `0b` or `0B` | `0b1010`  |
 
 #### Boolean Literals
 
@@ -114,7 +128,7 @@ Multiplication = Multiplication "*" Unary;
                | Multiplication "mod" Unary;
 Unary = { UnaryOperator } Power;
 UnaryOperator = "-";
-Power = Postfix [ "^" Unary ];
+Power = Postfix [ "**" Unary ];
 Postfix = Atom { "(" ExpressionList ")" };
 ExpressionList = Expression { "," Expression } [ "," ];
 Atom = DecimalLiteral | HexLiteral | OctalLiteral

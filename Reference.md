@@ -2,6 +2,83 @@
 
 ## Language
 
+### Functions
+
+A function is declared with the `func` keyword, followed by its name, parameter list, an optional return type annotation, a block of statements, and the `end` keyword.
+
+```
+func name(parameters) [ : return_type ]
+    statements
+end
+```
+
+The return type may be omitted only when the function returns the unit type `()`.
+
+Parameter declarations consist of a name and a type annotation. The type annotation is mandatory for parameters.
+
+```
+func greet(name: i32)
+    return ()
+end
+```
+
+### Primitive Types
+
+The following primitive types are supported:
+
+| Type | Description | LLVM Representation |
+|------|-------------|---------------------|
+| `i32` | 32-bit signed integer | `i32` |
+| `bool` | Boolean | `i1` |
+| `()` | Unit (the empty type) | `void` |
+
+The unit type `()` may be used as a return type (by omitting the type annotation), but it is not supported as a parameter type.
+
+### Literal Values
+
+#### Integer Literals
+
+Integer literals are of type `i32`. They may be written in decimal, hexadecimal, octal, or binary:
+
+| Form | Prefix | Example |
+|------|--------|---------|
+| Decimal | (none) | `42`, `0` |
+| Hexadecimal | `0x` or `0X` | `0xFF` |
+| Octal | `0o` or `0O` | `0o77` |
+| Binary | `0b` or `0B` | `0b1010` |
+
+#### Boolean Literals
+
+Boolean literals are `true` and `false`, both of type `bool`.
+
+#### Unit Literal
+
+The unit literal is written as `()` and represents the single value of the unit type.
+
+### Statements
+
+#### Return Statement
+
+The `return` statement evaluates an expression and returns its value from the current function. The returned value must match the function's declared return type; otherwise a compile-time type mismatch error is raised.
+
+```
+return expression
+```
+
+In a function with unit return type, `return ()` is equivalent to a bare `return` (not yet implemented), and a function body with no explicit return statement implicitly returns `()` at the end.
+
+#### Empty Statement
+
+A semicolon `;` is an empty statement that does nothing. It may appear anywhere a statement is expected and may be used as a statement separator.
+
+```
+func main()
+    ;
+    return ()
+    ;
+end
+```
+
 ## Standard Library
 
 ## Compiler
@@ -10,10 +87,10 @@
 
 ```
 Module = { FunctionDefinition };
-FunctionDefinition = "func" Identifier "(" ParameterList ")" TypeSpec Block "end";
+FunctionDefinition = "func" Identifier "(" ParameterList ")" [ TypeSpec ] Block "end";
 ParameterList = VariableSpec { "," VariableSpec } [ "," ];
 
-VariableSpec = Identifier TypeSpec;
+VariableSpec = Identifier [ TypeSpec ];
 TypeSpec = ":" Type;
 Type = Identifier | "(" [ Type ] ")";
 

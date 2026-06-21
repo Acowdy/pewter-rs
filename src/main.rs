@@ -1,19 +1,11 @@
-use pewter::token::tokenize;
-use std::io;
+use pewter::compile::compile;
+use std::io::{self, Read};
 
 fn main() {
-    for line in io::stdin().lines() {
-        let line = line.unwrap();
-        let mut lexer = tokenize(line.as_str());
-        while let Some(result) = lexer.next() {
-            match result {
-                Ok(token) => {
-                    println!("Token {:?} {:?}", token, lexer.span());
-                }
-                Err(error) => {
-                    println!("Error {:?}", error);
-                }
-            }
-        }
+    let mut source = String::new();
+    io::stdin().read_to_string(&mut source).unwrap();
+    match compile(&source) {
+        Ok(ir) => println!("{}", ir),
+        Err(e) => eprintln!("Compile error: {}", e),
     }
 }

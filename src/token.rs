@@ -4,7 +4,7 @@ use logos::{Lexer, Logos};
 // TODO: Track position of tokens in file with Logos extras
 
 #[derive(Logos, Debug, Copy, Clone, PartialEq, Eq)]
-pub enum Token {
+pub enum Token<'s> {
     #[token("(")]
     LParen,
     #[token(")")]
@@ -82,32 +82,98 @@ pub enum Token {
     Not,
     #[token("or")]
     Or,
+    #[token("return")]
+    Return,
+    #[token("true")]
+    True,
+    #[token("false")]
+    False,
     #[token("while")]
     While,
 
     #[regex(r"\$?[_a-zA-Z][_a-zA-Z0-9]*")]
-    Identifier,
-    // #[regex(r#""[^\n"]*""#)]
-    // StringLiteral,
+    Identifier(&'s str),
+    #[regex(r#""[^\n"]*""#)]
+    StringLiteral(&'s str),
     #[regex(r"0|[1-9][0-9]*")]
-    DecIntLiteral,
+    DecIntLiteral(&'s str),
     #[regex(r"0[xX][0-9a-fA-F]+")]
-    HexIntLiteral,
+    HexIntLiteral(&'s str),
     #[regex(r"0[oO][0-7]+")]
-    OctIntLiteral,
+    OctIntLiteral(&'s str),
     #[regex(r"0[bB][01]+")]
-    BinIntLiteral,
-    // #[regex(r"(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?", priority = 1)]
-    // RealLiteral,
+    BinIntLiteral(&'s str),
+    #[regex(r"(0|[1-9][0-9]*)(\.[0-9]+)?([eE][-+]?[0-9]+)?", priority = 1)]
+    RealLiteral(&'s str),
     #[regex("--[^\n]*", allow_greedy = true)]
-    Comment,
+    Comment(&'s str),
     #[regex("[ \t\r]+")]
     Whitespace,
     #[regex("\n+")]
     Newline,
 }
 
-pub fn tokenize<'s>(source: &'s str) -> Lexer<'s, Token> {
+use std::fmt;
+
+impl<'s> fmt::Display for Token<'s> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Token::LParen => write!(f, "("),
+            Token::RParen => write!(f, ")"),
+            Token::LBracket => write!(f, "["),
+            Token::RBracket => write!(f, "]"),
+            Token::LBrace => write!(f, "{{"),
+            Token::RBrace => write!(f, "}}"),
+            Token::Comma => write!(f, ","),
+            Token::Semi => write!(f, ";"),
+            Token::Colon => write!(f, ":"),
+            Token::Dot => write!(f, "."),
+            Token::Eq => write!(f, "="),
+            Token::EqEq => write!(f, "=="),
+            Token::Gt => write!(f, ">"),
+            Token::GtEq => write!(f, ">="),
+            Token::Lt => write!(f, "<"),
+            Token::LtEq => write!(f, "<="),
+            Token::LtGt => write!(f, "<>"),
+            Token::Plus => write!(f, "+"),
+            Token::PlusEq => write!(f, "+="),
+            Token::Minus => write!(f, "-"),
+            Token::MinusEq => write!(f, "-="),
+            Token::Star => write!(f, "*"),
+            Token::StarEq => write!(f, "*="),
+            Token::Slash => write!(f, "/"),
+            Token::SlashEq => write!(f, "/="),
+            Token::Amp => write!(f, "&"),
+            Token::Bar => write!(f, "|"),
+            Token::Caret => write!(f, "^"),
+            Token::Tilde => write!(f, "~"),
+            Token::And => write!(f, "and"),
+            Token::Else => write!(f, "else"),
+            Token::Elseif => write!(f, "elseif"),
+            Token::End => write!(f, "end"),
+            Token::Func => write!(f, "func"),
+            Token::If => write!(f, "if"),
+            Token::Not => write!(f, "not"),
+            Token::Or => write!(f, "or"),
+            Token::Return => write!(f, "return"),
+            Token::True => write!(f, "true"),
+            Token::False => write!(f, "false"),
+            Token::While => write!(f, "while"),
+            Token::Identifier(s) => write!(f, "identifier '{}'", s),
+            Token::StringLiteral(s) => write!(f, "literal {}", s),
+            Token::DecIntLiteral(s) => write!(f, "literal {}", s),
+            Token::HexIntLiteral(s) => write!(f, "literal {}", s),
+            Token::OctIntLiteral(s) => write!(f, "literal {}", s),
+            Token::BinIntLiteral(s) => write!(f, "literal {}", s),
+            Token::RealLiteral(s) => write!(f, "literal {}", s),
+            Token::Comment(s) => write!(f, "comment '{}'", s),
+            Token::Whitespace => write!(f, "whitespace"),
+            Token::Newline => write!(f, r"newline"),
+        }
+    }
+}
+
+pub fn tokenize<'s>(source: &'s str) -> Lexer<'s, Token<'s>> {
     Token::lexer(source)
 }
 
@@ -115,7 +181,7 @@ pub fn tokenize<'s>(source: &'s str) -> Lexer<'s, Token> {
 mod tests {
     use super::*;
 
-    fn lex_single(source: &str) -> Token {
+    fn lex_single<'s>(source: &'s str) -> Token<'s> {
         tokenize(source).next().unwrap().unwrap()
     }
 
@@ -178,46 +244,55 @@ mod tests {
         assert_eq!(lex_single("if"), Token::If);
         assert_eq!(lex_single("not"), Token::Not);
         assert_eq!(lex_single("or"), Token::Or);
+        assert_eq!(lex_single("return"), Token::Return);
+        assert_eq!(lex_single("true"), Token::True);
+        assert_eq!(lex_single("false"), Token::False);
         assert_eq!(lex_single("while"), Token::While);
     }
 
     #[test]
     fn test_parse_identifiers() {
-        assert_eq!(lex_single("var"), Token::Identifier);
-        assert_eq!(lex_single("_var"), Token::Identifier);
-        assert_eq!(lex_single("var123"), Token::Identifier);
-        assert_eq!(lex_single("$special"), Token::Identifier);
+        assert_eq!(lex_single("var"), Token::Identifier("var"));
+        assert_eq!(lex_single("_var"), Token::Identifier("_var"));
+        assert_eq!(lex_single("var123"), Token::Identifier("var123"));
+        assert_eq!(lex_single("$special"), Token::Identifier("$special"));
     }
 
-    // #[test]
-    // fn test_parse_string_literals() {
-    //     assert_eq!(lex_single("\"hello\""), Token::StringLiteral);
-    //     assert_eq!(lex_single("\"with spaces\""), Token::StringLiteral);
-    //     assert_eq!(lex_single("\"\""), Token::StringLiteral);
-    // }
+    #[test]
+    fn test_parse_string_literals() {
+        assert_eq!(lex_single(r#""hello""#), Token::StringLiteral(r#""hello""#));
+        assert_eq!(
+            lex_single(r#""with spaces""#),
+            Token::StringLiteral(r#""with spaces""#)
+        );
+        assert_eq!(lex_single(r#""""#), Token::StringLiteral(r#""""#));
+    }
 
     #[test]
     fn test_parse_integer_literals() {
-        assert_eq!(lex_single("42"), Token::DecIntLiteral);
-        assert_eq!(lex_single("0xFF"), Token::HexIntLiteral);
-        assert_eq!(lex_single("0o77"), Token::OctIntLiteral);
-        assert_eq!(lex_single("0b1010"), Token::BinIntLiteral);
+        assert_eq!(lex_single("42"), Token::DecIntLiteral("42"));
+        assert_eq!(lex_single("0xFF"), Token::HexIntLiteral("0xFF"));
+        assert_eq!(lex_single("0o77"), Token::OctIntLiteral("0o77"));
+        assert_eq!(lex_single("0b1010"), Token::BinIntLiteral("0b1010"));
     }
 
-    // #[test]
-    // fn test_parse_real_literals() {
-    //     assert_eq!(lex_single("3.14"), Token::RealLiteral);
-    //     assert_eq!(lex_single("2.5e-3"), Token::RealLiteral);
-    //     assert_eq!(lex_single("1e10"), Token::RealLiteral);
-    // }
+    #[test]
+    fn test_parse_real_literals() {
+        assert_eq!(lex_single("3.14"), Token::RealLiteral("3.14"));
+        assert_eq!(lex_single("2.5e-3"), Token::RealLiteral("2.5e-3"));
+        assert_eq!(lex_single("1e10"), Token::RealLiteral("1e10"));
+    }
 
     #[test]
     fn test_parse_comments() {
-        assert_eq!(lex_single("--comment"), Token::Comment);
-        assert_eq!(lex_single("-- multi\nline comment"), Token::Comment);
+        assert_eq!(lex_single("--comment"), Token::Comment("--comment"));
+        assert_eq!(
+            lex_single("-- multi\nline comment"),
+            Token::Comment("-- multi")
+        );
     }
 
-    fn lex_all(source: &str) -> Vec<Token> {
+    fn lex_all<'s>(source: &'s str) -> Vec<Token<'s>> {
         tokenize(source).map(|t| t.unwrap()).collect()
     }
 
@@ -241,18 +316,9 @@ mod tests {
 
     #[test]
     fn test_whitespace_and_newlines_are_separate() {
-        assert_eq!(
-            lex_all(" \n"),
-            vec![Token::Whitespace, Token::Newline]
-        );
-        assert_eq!(
-            lex_all("\t\n"),
-            vec![Token::Whitespace, Token::Newline]
-        );
-        assert_eq!(
-            lex_all("  \n\n"),
-            vec![Token::Whitespace, Token::Newline]
-        );
+        assert_eq!(lex_all(" \n"), vec![Token::Whitespace, Token::Newline]);
+        assert_eq!(lex_all("\t\n"), vec![Token::Whitespace, Token::Newline]);
+        assert_eq!(lex_all("  \n\n"), vec![Token::Whitespace, Token::Newline]);
     }
 
     #[test]
@@ -273,13 +339,17 @@ mod tests {
     #[test]
     fn test_keyword_vs_identifier_prefix() {
         assert_eq!(lex_single("and"), Token::And);
-        assert_eq!(lex_single("andrew"), Token::Identifier);
+        assert_eq!(lex_single("andrew"), Token::Identifier("andrew"));
         assert_eq!(lex_single("if"), Token::If);
-        assert_eq!(lex_single("iffy"), Token::Identifier);
+        assert_eq!(lex_single("iffy"), Token::Identifier("iffy"));
         assert_eq!(lex_single("not"), Token::Not);
-        assert_eq!(lex_single("nothing"), Token::Identifier);
+        assert_eq!(lex_single("nothing"), Token::Identifier("nothing"));
         assert_eq!(lex_single("or"), Token::Or);
-        assert_eq!(lex_single("order"), Token::Identifier);
+        assert_eq!(lex_single("order"), Token::Identifier("order"));
+        assert_eq!(lex_single("true"), Token::True);
+        assert_eq!(lex_single("trueValue"), Token::Identifier("trueValue"));
+        assert_eq!(lex_single("false"), Token::False);
+        assert_eq!(lex_single("falseFlag"), Token::Identifier("falseFlag"));
     }
 
     #[test]
@@ -289,7 +359,7 @@ mod tests {
             vec![
                 Token::Func,
                 Token::Whitespace,
-                Token::Identifier,
+                Token::Identifier("foo"),
                 Token::LParen,
                 Token::RParen,
             ]
@@ -299,11 +369,11 @@ mod tests {
             vec![
                 Token::If,
                 Token::Whitespace,
-                Token::Identifier,
+                Token::Identifier("x"),
                 Token::Whitespace,
                 Token::EqEq,
                 Token::Whitespace,
-                Token::DecIntLiteral,
+                Token::DecIntLiteral("0"),
                 Token::Newline,
                 Token::End,
             ]
@@ -312,23 +382,20 @@ mod tests {
 
     #[test]
     fn test_bare_comment() {
-        assert_eq!(lex_single("--"), Token::Comment);
-        assert_eq!(lex_all("--\n"), vec![Token::Comment, Token::Newline]);
+        assert_eq!(lex_single("--"), Token::Comment("--"));
+        assert_eq!(lex_all("--\n"), vec![Token::Comment("--"), Token::Newline]);
     }
 
     #[test]
     fn test_carriage_return_newline() {
-        assert_eq!(
-            lex_all("\r\n"),
-            vec![Token::Whitespace, Token::Newline]
-        );
+        assert_eq!(lex_all("\r\n"), vec![Token::Whitespace, Token::Newline]);
         assert_eq!(
             lex_all("a\r\nb"),
             vec![
-                Token::Identifier,
+                Token::Identifier("a"),
                 Token::Whitespace,
                 Token::Newline,
-                Token::Identifier,
+                Token::Identifier("b"),
             ]
         );
     }
